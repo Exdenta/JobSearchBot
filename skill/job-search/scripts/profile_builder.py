@@ -123,6 +123,9 @@ _MAX_BOARD_KEYWORD = 40
 _MAX_X_QUERIES = 6
 _MAX_X_QUERY = 300
 _MAX_SUBREDDITS = 10
+# tgstat_queries — plain-word Telegram post searches (TGStat), added 2026-12-01.
+_MAX_TGSTAT_QUERIES = 6
+_MAX_TGSTAT_QUERY = 100
 
 # Location of the external prompt files.
 #   profile_builder.txt — v3 schema (full structured profile). THE LIVE
@@ -325,6 +328,9 @@ def _validate_social_seeds(social: Any) -> list[str]:
     bad = [s for s in subs if not re.fullmatch(r"[A-Za-z0-9_]{1,21}", s)]
     if bad:
         return [f"search_seeds.social.subreddits has invalid names: {bad}"]
+    tg = social.get("tgstat_queries") or []
+    if not _is_str_list(tg) or not _len_le(tg, _MAX_TGSTAT_QUERY):
+        return [f"search_seeds.social.tgstat_queries must be strings ≤ {_MAX_TGSTAT_QUERY} chars"]
     return []
 
 
@@ -694,7 +700,8 @@ def _clip_profile(profile: dict[str, Any]) -> dict[str, Any]:
             p["search_seeds"] = seeds
         social = seeds.get("social")
         if isinstance(social, dict):
-            for key, cap in (("x_queries", _MAX_X_QUERIES), ("subreddits", _MAX_SUBREDDITS)):
+            for key, cap in (("x_queries", _MAX_X_QUERIES), ("subreddits", _MAX_SUBREDDITS),
+                             ("tgstat_queries", _MAX_TGSTAT_QUERIES)):
                 vals = social.get(key)
                 if isinstance(vals, list) and len(vals) > cap:
                     social[key] = vals[:cap]

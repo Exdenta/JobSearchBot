@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Authenticated loopback receiver for observed Reddit/X DOM posts.
+"""Authenticated loopback receiver for observed Reddit/X/TGStat DOM posts.
 
 This is a separate bounded cache, not the jobs database. Browser collection never
 exports cookies, bypasses access controls, or decides whether a post is a job.
@@ -38,6 +38,8 @@ MAX_ROWS = 5000
 RETENTION_SECONDS = 7 * 86400
 REQUEST_TIMEOUT = 5
 FUTURE_TOLERANCE = 300
+SOURCES = ("reddit", "x_twitter", "tgstat")
+_TG_CHANNEL = r"[A-Za-z][A-Za-z0-9_]{3,31}"
 _FIELDS = {"id": 100, "title": 1000, "text": 50000, "author": 100,
            "display_name": 200, "url": 2048, "created_at": 100,
            "subreddit": 100, "external_url": 2048}
@@ -94,20 +96,26 @@ def collection_config() -> dict:
     seeds = social_seeds.resolve(db, defaults=DEFAULTS)
     subreddits = list(seeds["reddit_subreddits"]) if enabled.get("reddit", True) else []
     queries = list(seeds["x_search_queries"]) if enabled.get("x_twitter", True) else []
+    from sources.tgstat import opted_in
+    tgstat = list(seeds["tgstat_queries"]) if enabled.get("tgstat", True) and opted_in() else []
     cap = DEFAULTS.get("max_per_source", 36)
+    tgstat_cap = DEFAULTS.get("tgstat_max_posts", 120)
     age = DEFAULTS.get("max_age_hours", 48)
     if (len(subreddits) > 50 or any(not isinstance(s, str) or not re.fullmatch(r"[A-Za-z0-9_]{1,21}", s) for s in subreddits) or
             len(queries) > 12 or any(not isinstance(q, str) or not q.strip() or len(q) > 500 for q in queries) or
+            len(tgstat) > 12 or any(not isinstance(q, str) or not q.strip() or len(q) > 200 for q in tgstat) or
             type(cap) is not int or not 1 <= cap <= 100 or
+            type(tgstat_cap) is not int or not 1 <= tgstat_cap <= 240 or
             type(age) not in (int, float) or not math.isfinite(age) or not 0 < age <= 168):
         raise ValueError("social browser collection settings in DEFAULTS exceed protocol bounds")
     return {"reddit_subreddits": subreddits, "x_search_queries": queries,
-            "max_per_source": cap, "max_age_hours": age}
+            "tgstat_queries": tgstat, "max_per_source": cap,
+            "tgstat_max_posts": tgstat_cap, "max_age_hours": age}
 
 
 def normalize_post(source: str, post, *, now: float | None = None) -> dict | None:
     """Accept only structurally valid observations; never synthesize dates/IDs."""
-    if source not in ("reddit", "x_twitter") or not isinstance(post, dict):
+    if source not in SOURCES or not isinstance(post, dict):
         return None
     fields = {}
     for name, limit in _FIELDS.items():
@@ -149,6 +157,13 @@ def normalize_post(source: str, post, *, now: float | None = None) -> dict | Non
         fields["subreddit"] = subreddit
         # Retain the observed title slug for server-rendered desktop navigation.
         fields["url"] = f"https://www.reddit.com{parsed.path.rstrip('/')}/"
+    elif source == "tgstat":
+        # Posts found via TGStat search are canonical Telegram post links.
+        match = re.fullmatch(rf"/({_TG_CHANNEL})/([0-9]{{1,12}})/?", parsed.path)
+        if (parsed.hostname != "t.me" or not match or not fields["text"] or
+                author != match[1] or ident != f"{match[1]}/{match[2]}"):
+            return None
+        fields["url"] = f"https://t.me/{ident}"
     else:
         if (parsed.hostname not in ("x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com") or
                 not re.fullmatch(r"[0-9]{1,30}", ident) or
@@ -250,6 +265,12 @@ class SocialCache:
                 title = item["title"]
                 snippet = f"Subreddit: r/{item['subreddit']}\nTitle: {title}\n{item['text']}"
                 company = f"u/{item['author']}"
+            elif source == "tgstat":
+                from sources.telegram_channels import _title_from
+                title = _title_from(item["text"]) or item["display_name"] or item["id"]
+                channel = f"@{item['author']}" + (f" ({item['display_name']})" if item["display_name"] else "")
+                snippet = f"Telegram channel: {channel}, found via TGStat search\n{item['text']}"
+                company = f"@{item['author']}"
             else:
                 title = item["title"] or item["text"].splitlines()[0]
                 snippet = f"Author: {item['display_name']} (@{item['author']})\n{item['text']}"
@@ -426,7 +447,7 @@ class SocialBrowserHandler(BaseHTTPRequestHandler):
         except (TimeoutError, socket.timeout):
             self._reply(408, {"error": "body timeout"})
             return
-        if (not isinstance(body, dict) or body.get("source") not in ("reddit", "x_twitter") or
+        if (not isinstance(body, dict) or body.get("source") not in SOURCES or
                 not isinstance(body.get("posts"), list) or len(body["posts"]) > MAX_BATCH):
             self._reply(400, {"error": "invalid batch"})
             return

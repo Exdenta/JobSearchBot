@@ -1,7 +1,7 @@
-import { collectRenderedPosts } from "./extract.js";
+import { collectRenderedPosts, submitTgstatSearch } from "./extract.js";
 import {
-  RECEIVER_ORIGIN, SOURCE_NAMES, MAX_PAGE_MS, MAX_RUN_MS,
-  normalizeConfig, normalizePost, normalizeSettings, postBatches, sourcePages, validToken,
+  RECEIVER_ORIGIN, SOURCE_NAMES, MAX_PAGE_MS, MAX_RUN_MS, TGSTAT_QUERY_PAUSE_MS,
+  normalizeConfig, tgstatQuery, normalizePost, normalizeSettings, postBatches, sourcePages, validToken,
 } from "./protocol.js";
 
 const ALARM_NAME = "oink-social-collection";
@@ -238,6 +238,29 @@ async function collectPage(source, url, config, run, accumulated, options = {}) 
       await sleep(600, run);
     }
     await sleep(1200, run);
+    if (source === "tgstat") {
+      // The search form is POST-only: type the query in and wait for the
+      // results page that the form submission navigates to.
+      const [submitted] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: false }, world: "ISOLATED",
+        func: submitTgstatSearch, args: [tgstatQuery(url)],
+      });
+      checkRun(run);
+      if (!submitted?.result?.submitted) {
+        // A challenge or login page has no form; let the normal scan explain it.
+        const reason = submitted?.result?.reason || "TGStat's search form could not be submitted.";
+        const probe = await scan();
+        return probe.pause || rememberPause(reason);
+      }
+      await sleep(1500, run);
+      const resultsDeadline = Math.min(deadline - 8000, Date.now() + 20_000);
+      while (Date.now() < resultsDeadline) {
+        const inspected = await inspectOwnedTab(tab.id, expectedOrigin, run);
+        if (inspected.pause) return rememberPause(inspected.pause);
+        if (inspected.tab.status === "complete") break;
+        await sleep(600, run);
+      }
+    }
     const hydrationDeadline = Math.min(deadline - 7000, Date.now() + 10_000);
     let snapshot;
     do {
@@ -251,7 +274,8 @@ async function collectPage(source, url, config, run, accumulated, options = {}) 
     } while (true);
     // Detail pages contain comments and recommendations, not another listing.
     // A title alone is not a hydrated body; a link-only post needs no selftext.
-    if (options.detailPostId) return null;
+    // TGStat renders all of its (at most 20) results at once.
+    if (options.detailPostId || source === "tgstat") return null;
     for (let scroll = 0; scroll < 3 && accumulated.size < config.max_per_source; scroll += 1) {
       // Every scroll captures the current rendered cards first, then the next
       // snapshot captures new cards, retaining virtualized cards in the Map.
@@ -269,8 +293,10 @@ async function collectPage(source, url, config, run, accumulated, options = {}) 
 
 // `budgetEnd` is this source's share of the run, so an earlier source (Reddit's
 // per-post detail pages) cannot consume the whole run and starve later ones.
-async function collectSource(source, config, settings, run, budgetEnd = run.deadline) {
+async function collectSource(source, baseConfig, settings, run, budgetEnd = run.deadline) {
   checkRun(run);
+  // TGStat returns 20 posts per query, so it gets its own, larger total cap.
+  const config = source === "tgstat" ? { ...baseConfig, max_per_source: baseConfig.tgstat_max_posts } : baseConfig;
   const stored = await chrome.storage.local.get("sourceStatus");
   const pages = sourcePages(source, config);
   if (!pages.length) {
@@ -289,6 +315,8 @@ async function collectSource(source, config, settings, run, budgetEnd = run.dead
       checkRun(run);
       if (posts.size >= config.max_per_source) break;
       if (url !== pages[0] && Date.now() + MAX_PAGE_MS >= budgetEnd) break;
+      // Space TGStat searches out instead of firing them back to back.
+      if (source === "tgstat" && url !== pages[0]) await sleep(TGSTAT_QUERY_PAUSE_MS, run);
       try {
         pause = await collectPage(source, url, config, run, posts);
       } catch (error) {

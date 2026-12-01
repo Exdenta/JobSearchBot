@@ -40,7 +40,7 @@
 </td>
 <td valign="middle">
 
-- **Scrapes 25+ sources** — LinkedIn, HN "Who is Hiring", Reddit, X, Wellfound, EURES, ReliefWeb, remote boards, EU tech boards, academic/research boards (full list in `skill/job-search/scripts/sources/`).
+- **Scrapes 25+ sources** — LinkedIn, HN "Who is Hiring", Reddit, X, public Telegram job channels, Wellfound, EURES, ReliefWeb, remote boards, EU tech boards, academic/research boards (full list in `skill/job-search/scripts/sources/`).
 - **Builds your profile with Codex** — from your uploaded resume plus free-text preferences (`/prefs`), rebuilt on demand.
 - **Scores every posting with an LLM** — no keyword filters; a scoring prompt weighs each job against your profile, and only matches above your `/minscore` threshold ship.
 - **Delivers each match as a Telegram card** — with a hiring contact and inline buttons to track applications or generate a tailored resume note.
@@ -291,6 +291,30 @@ This works with either fetch backend. Posts are persisted separately in
 `state/social_browser.sqlite3`; adapters still apply age and count limits,
 deduplication and AI scoring. Changed posting content refreshes the main job
 record and invalidates its old scores and queued verdicts before rescoring.
+
+#### TGStat search (Telegram posts) — opt-in
+
+The same extension can also search public Telegram channel posts through
+[TGStat](https://tgstat.ru)'s free web search, signed in as you. **TGStat's
+user agreement forbids automated collection through its website** (its paid
+Search API is the permitted route), so this is off unless you opt in, and the
+risk is to your TGStat account. The free plan returns the 20 newest posts per
+query from the last 7 days, with no paging or filters.
+
+1. Sign in to tgstat.ru in the Chrome profile the extension runs in.
+2. Add `OINK_TGSTAT_SEARCH=1` to `.env` (next to the variables above) and
+   restart the receiver.
+3. Reload the extension in `chrome://extensions` (version 1.1.0 adds the
+   `tgstat.ru` host permission), then use **Run TGStat (Telegram) now**.
+4. Enable "Telegram search (TGStat)" in Telegram's `/sources`.
+
+The collector types each query into TGStat's own search form, waits ~8 s
+between queries, and reads the rendered results. Queries come from each
+profile's `search_seeds.social.tgstat_queries`, else `tgstat_queries` in
+`defaults.py`; `tgstat_max_posts` caps posts per run. TGStat shows Moscow time
+(UTC+3); posts keep their `t.me/<channel>/<id>` link. Private-channel posts
+(no public link) are skipped. Bot checks, login walls and rate-limit notices
+pause the source, as for Reddit and X.
 Clearing the browser-mode environment variable and restarting restores the
 original API transports.
 

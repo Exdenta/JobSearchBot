@@ -62,6 +62,7 @@ from sources import (                                      # noqa: E402
     # Crypto / web3 boards (added 2026-11-11).
     web3_career, cryptojobslist, cryptocurrencyjobs, crypto_vc_boards,
     degencryptojobs,
+    telegram_channels, tgstat,
 )
 from telemetry import MonitorStore                         # noqa: E402
 from instrumentation import pipeline_run, source_run, error_capture  # noqa: E402
@@ -133,6 +134,8 @@ SOURCES = {
     "cryptocurrencyjobs": cryptocurrencyjobs, # cryptocurrencyjobs.co RSS
     "crypto_vc_boards":   crypto_vc_boards,   # Getro crypto VC/ecosystem boards
     "degencryptojobs":    degencryptojobs,    # degencryptojobs.com public JSON
+    "telegram_channels":  telegram_channels,  # public Telegram channels (t.me/s preview)
+    "tgstat":             tgstat,             # TGStat free search via the Chrome collector
     # `linkedin` and `web_search` are PER-USER only (run inside the recipient
     # loop with profile.search_seeds), so they're deliberately absent here.
 }
@@ -576,6 +579,10 @@ _LOCAL_ONLY_SOURCES: tuple[str, ...] = (
     # Crypto boards: cheap public RSS/HTML, no actor published (2026-11-11).
     "web3_career", "cryptojobslist", "cryptocurrencyjobs", "crypto_vc_boards",
     "degencryptojobs",
+    # Public Telegram channel previews: plain HTTP, no actor (2026-12-01).
+    "telegram_channels",
+    # TGStat: read from the local Chrome collector's cache only.
+    "tgstat",
 )
 
 

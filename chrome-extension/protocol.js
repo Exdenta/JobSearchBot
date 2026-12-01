@@ -1,5 +1,10 @@
 export const RECEIVER_ORIGIN = "http://127.0.0.1:8766";
-export const SOURCE_NAMES = ["reddit", "x_twitter"];
+export const SOURCE_NAMES = ["reddit", "x_twitter", "tgstat"];
+// TGStat free post search: the form is POST-only, so the query travels in the
+// URL fragment (never sent to the server) and background.js types it in.
+export const TGSTAT_SEARCH_URL = "https://tgstat.ru/en/search";
+export const TGSTAT_QUERY_PAUSE_MS = 8_000;
+const TG_CHANNEL = /^[A-Za-z][A-Za-z0-9_]{3,31}$/;
 export const DEFAULT_INTERVAL_MINUTES = 120;
 export const MAX_PAGE_MS = 45_000;
 export const MAX_RUN_MS = 10 * 60_000;
@@ -37,10 +42,22 @@ export function normalizeConfig(value) {
       || !Number.isFinite(value.max_age_hours) || value.max_age_hours <= 0 || value.max_age_hours > 168) {
     throw new Error("Receiver returned an invalid collection count or age limit.");
   }
+  // Optional so an older receiver without TGStat support keeps working.
+  const tgstat = value.tgstat_queries === undefined ? [] : value.tgstat_queries;
+  if (!Array.isArray(tgstat) || tgstat.length > 12
+      || tgstat.some((item) => typeof item !== "string" || !item.trim() || item.length > 200)) {
+    throw new Error("Receiver must configure at most 12 nonempty TGStat queries (200 characters each).");
+  }
+  const tgstatMax = value.tgstat_max_posts === undefined ? value.max_per_source : value.tgstat_max_posts;
+  if (!Number.isInteger(tgstatMax) || tgstatMax < 1 || tgstatMax > 240) {
+    throw new Error("Receiver returned an invalid TGStat post limit.");
+  }
   return {
     reddit_subreddits: [...new Set(subreddits)],
     x_search_queries: [...new Set(queries.map((query) => query.trim()))],
+    tgstat_queries: [...new Set(tgstat.map((query) => query.trim()))],
     max_per_source: value.max_per_source,
+    tgstat_max_posts: tgstatMax,
     max_age_hours: value.max_age_hours,
   };
 }
@@ -58,7 +75,33 @@ export function sourcePages(source, config) {
       return url.href;
     });
   }
+  if (source === "tgstat") {
+    return config.tgstat_queries.map((query) => `${TGSTAT_SEARCH_URL}#q=${encodeURIComponent(query)}`);
+  }
   throw new Error("Unsupported source.");
+}
+
+export function tgstatQuery(url) {
+  const hash = new URL(url).hash;
+  return hash.startsWith("#q=") ? decodeURIComponent(hash.slice(3)) : "";
+}
+
+// Parse TGStat's "1 Dec, 09:50" / "27 Dec 2025, 10:00" card stamps. TGStat
+// renders Moscow time (UTC+3, verified against Telegram's own timestamps)
+// and omits the year for the current year.
+export function parseTgstatDate(raw, now = Date.now()) {
+  const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  const match = typeof raw === "string"
+    && raw.trim().match(/^(\d{1,2}) ([A-Za-z]{3})[a-z]*\.?(?: (\d{4}))?,? (\d{1,2}):(\d{2})$/);
+  if (!match) return "";
+  const month = months.indexOf(match[2].toLowerCase());
+  if (month < 0) return "";
+  const at = (year) => Date.UTC(year, month, Number(match[1]), Number(match[4]) - 3, Number(match[5]));
+  let year = match[3] ? Number(match[3]) : new Date(now).getUTCFullYear();
+  let value = at(year);
+  // A yearless date more than a day ahead belongs to last year (e.g. "31 Dec" read on 1 Jan).
+  if (!match[3] && value > now + 86_400_000) value = at(year - 1);
+  return Number.isFinite(value) ? new Date(value).toISOString() : "";
 }
 
 export function normalizePost(source, value, config, now = Date.now()) {
@@ -89,6 +132,11 @@ export function normalizePost(source, value, config, now = Date.now()) {
     const match = observed.pathname.match(/^\/([A-Za-z0-9_]{1,15})\/status\/(\d+)(?:\/|$)/);
     if (!match || match[2] !== id || match[1].toLowerCase() !== author.toLowerCase()) return null;
     url = `https://x.com/${match[1]}/status/${id}`;
+  } else if (source === "tgstat") {
+    if (observed.hostname !== "t.me") return null;
+    const match = observed.pathname.match(/^\/([A-Za-z][A-Za-z0-9_]{3,31})\/(\d{1,12})\/?$/);
+    if (!match || `${match[1]}/${match[2]}` !== id || match[1] !== author || !TG_CHANNEL.test(author) || !text) return null;
+    url = `https://t.me/${match[1]}/${match[2]}`;
   } else return null;
   let external = "";
   try {

@@ -65,13 +65,19 @@ DEFAULTS: dict = {
         "cryptocurrencyjobs": True,  # cryptocurrencyjobs.co public RSS
         "crypto_vc_boards":   True,  # Getro portfolio boards (Solana, Dragonfly, Multicoin, …)
         "degencryptojobs":    True,  # degencryptojobs.com /api/jobs JSON (ATS-linked)
+        # Public Telegram job channels via the t.me/s/ web preview (added 2026-12-01).
+        "telegram_channels":  True,
+        # TGStat free post search through the local Chrome collector. Collected
+        # only when OINK_TGSTAT_SEARCH=1 too (operator opt-in: TGStat's terms
+        # forbid automating its website). See sources/tgstat.py.
+        "tgstat":             True,
     },
 
     # How many hours back to look. HN threads are softened ×30 internally.
     "max_age_hours":  48,
     "max_per_source": 36,
-    # Headroom: 29 SOURCES × 36 + 9 crypto VC boards × 12 + 90 linkedin
-    # + 36 web_search ≈ 1278 ceiling. 1400 leaves room for a few more sources.
+    # Headroom: 30 SOURCES × 36 + 9 crypto VC boards × 12 + 90 linkedin
+    # + 36 web_search ≈ 1314 ceiling. 1400 leaves room for a few more sources.
     "max_total":      1400,
     # Crypto source knobs (see sources/web3_career.py, crypto_vc_boards.py).
     "web3_career_pages":          3,
@@ -84,6 +90,19 @@ DEFAULTS: dict = {
         "MachineLearningJobs", "DevOpsJobs", "golangjobs", "rustjobs",
     ],
     "reddit_max_pages": 3,
+    # Public Telegram channels read via t.me/s/<name> (sources/telegram_channels.py).
+    # Accepts "name", "@name" or t.me links; channels without a web preview are skipped.
+    "telegram_channels": ["remotejobss", "cryptojobslist", "remoteit", "job_python", "devjobs"],
+    "telegram_channel_pages": 2,
+    # Fallback TGStat search queries (plain words, no operators: the free plan
+    # has no extended syntax). Profiles supply search_seeds.social.tgstat_queries.
+    "tgstat_queries": [
+        "python developer remote", "backend developer remote",
+        "frontend developer remote", "hiring remote engineer",
+        "вакансия разработчик удаленно",
+    ],
+    # Total TGStat posts per collection run (20 per query on the free plan).
+    "tgstat_max_posts": 120,
     "x_search_queries": [
         '("we\'re hiring" OR "we are hiring" OR "now hiring" OR "join our team") (engineer OR developer OR designer OR scientist OR researcher) -filter:retweets -filter:replies',
         '(hiring OR "open role" OR "job opening") (remote OR hybrid) (apply OR "DM me") -giveaway -filter:retweets -filter:replies',

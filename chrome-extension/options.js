@@ -1,6 +1,6 @@
 const element = (id) => document.getElementById(id);
 const controls = ["save", "run-now", "enabled", "token", "clear-token", "interval"];
-const sourceLabels = { reddit: "Reddit", x_twitter: "X" };
+const sourceLabels = { reddit: "Reddit", x_twitter: "X", tgstat: "TGStat (Telegram)" };
 let state = null;
 let busy = false;
 let dirty = false;

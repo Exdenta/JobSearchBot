@@ -96,7 +96,8 @@ OUTPUT SCHEMA (every field MUST be present, even when empty)
     }},
     "social": {{
       "x_queries":  ["<X (Twitter) web-search query, see rule 24c>"],
-      "subreddits": ["<subreddit name without r/, see rule 24c>"]
+      "subreddits": ["<subreddit name without r/, see rule 24c>"],
+      "tgstat_queries": ["<plain-word Telegram post search, see rule 24c>"]
     }}
   }},
 
@@ -763,7 +764,7 @@ DERIVATION RULES
       # tech / startup / generalist developer
       hackernews, remoteok, remotive, weworkremotely, ycombinator_was,
       builtin, justjoinit, nofluffjobs, linkedin, web_search,
-      curated_boards, reddit, x_twitter
+      curated_boards, reddit, x_twitter, telegram_channels, tgstat
       # AI / ML / data
       ai_jobs_net
       # Spain / EU local + generalist
@@ -783,10 +784,15 @@ DERIVATION RULES
       * `reddit` + `x_twitter`: include for tech, design, and freelance /
         contract-friendly candidates (many small startups only announce
         roles there). Skip for academic, NGO, and NON-TECH candidates.
+      * `telegram_channels` + `tgstat` (public Telegram job channels and
+        Telegram post search): same rule as `reddit` / `x_twitter`. They
+        are strongest for Russian-, Ukrainian- and CIS-market candidates
+        and for remote / crypto roles.
       * Researchers / academics: ACADEMIC family + `euraxess` + locals
         when in Spain. SKIP pure-tech boards (`remoteok`,
         `weworkremotely`, `justjoinit`, `nofluffjobs`, `builtin`,
-        `ai_jobs_net`, `hackernews`, `ycombinator_was`, `reddit`, `x_twitter`) — they swamp
+        `ai_jobs_net`, `hackernews`, `ycombinator_was`, `reddit`, `x_twitter`,
+        `telegram_channels`, `tgstat`) — they swamp
         the pool with engineering jobs.
       * NGO / international development / policy: INTL DEV family +
         ACADEMIC family + locals when in Spain.
@@ -803,7 +809,7 @@ DERIVATION RULES
         the user real jobs.
     Output: lowercase source keys, no duplicates.
 
-24c. `search_seeds.social` — what the Reddit and X collectors search for
+24c. `search_seeds.social` — what the Reddit, X and Telegram collectors search for
     THIS candidate. Both sources are fetched globally and newest-first, so
     a generic query ("we're hiring engineer") returns the latest posts of
     EVERY discipline worldwide — marketing, design, trades — and almost
@@ -846,8 +852,23 @@ DERIVATION RULES
     exist. Remember that `forhire` and `hiring` mix in many "[For Hire]"
     self-promotion posts, so list them LAST.
 
+    `tgstat_queries` — 3-6 searches over public Telegram channel posts
+    (TGStat). Each search returns only the 20 NEWEST matching posts, so
+    every query must be narrow enough that those 20 are plausible matches.
+      - Plain words only, 2-4 words each: NO quotes, OR, minus-words,
+        brackets or hashtags (the search has no operators). All words
+        must appear in the post, in any order.
+      - Combine the role or primary stack with a hiring word, e.g.
+        `python developer remote`, `golang backend vacancy`,
+        `react frontend hiring`. One query per distinct stack/niche.
+      - Telegram job channels are heavily Russian- and Ukrainian-language:
+        when EMIT LANGUAGES (rule 18a) include Russian or Ukrainian, write
+        about half the queries in that language (`вакансия python удаленно`,
+        `разработчик golang вакансия`). Otherwise English only.
+      - Each ≤ 100 chars, lowercase.
+
     NON-TECH, academic, and NGO candidates whose `enabled_sources` leave
-    out `reddit` / `x_twitter`: emit empty arrays for both.
+    out `reddit` / `x_twitter` / `tgstat`: emit empty arrays for all three.
 
 25. `ideal_fit_paragraph` — 2-4 plain sentences describing the ideal job
     fit ("Mid-level frontend engineer role working primarily in Vue 2 or
@@ -888,7 +909,8 @@ HARD CONSTRAINTS (the parser checks these)
    empty).
  - `search_seeds.social.x_queries` length ≤ 6, each ≤ 300 chars;
    `search_seeds.social.subreddits` length ≤ 10, each `[A-Za-z0-9_]`,
-   ≤ 21 chars (rule 24c).
+   ≤ 21 chars; `search_seeds.social.tgstat_queries` length ≤ 6, each
+   ≤ 100 chars (rule 24c).
  - `enabled_sources` MUST be a non-empty array of lowercase source keys
    from rule 24b.
  - Do NOT invent companies in `exclude_companies`.
@@ -964,7 +986,8 @@ Output:
     }},
     "social": {{
       "x_queries": ["(\"we're hiring\" OR \"my team is hiring\" OR \"looking for a\") (frontend OR \"front-end\") (vue OR vuejs OR nuxt) -filter:retweets -filter:replies", "(\"we're hiring\" OR \"join our team\" OR \"looking for a\") (\"frontend engineer\" OR \"frontend developer\") (react OR typescript) (remote OR europe OR eu) -filter:retweets -filter:replies", "(\"estamos contratando\" OR \"buscamos\") (frontend OR \"desarrollador front\") (vue OR react) -filter:retweets -filter:replies"],
-      "subreddits": ["reactjs_jobs", "remotejs", "javascript_jobs", "jobbit", "hiring", "forhire"]
+      "subreddits": ["reactjs_jobs", "remotejs", "javascript_jobs", "jobbit", "hiring", "forhire"],
+      "tgstat_queries": ["vue frontend developer remote", "react frontend hiring", "frontend developer vacancy europe"]
     }}
   }},
   "free_text": "remote EU preferred, or Bilbao. Vue or React. No wordpress, no Solidity, no senior/staff roles."
@@ -1036,7 +1059,8 @@ Output:
     }},
     "social": {{
       "x_queries": ["(\"we're hiring\" OR \"my team is hiring\" OR \"looking for a\") (\"backend engineer\" OR \"backend developer\") (python OR django OR fastapi) -filter:retweets -filter:replies", "(\"we're hiring\" OR \"join us\" OR \"DM me\") (\"senior backend\" OR \"senior python\") (remote OR \"remote us\") -filter:retweets -filter:replies", "(\"we're hiring\" OR \"looking for a\") (golang OR \"go engineer\") backend -filter:retweets -filter:replies"],
-      "subreddits": ["PythonJobs", "golangjobs", "remotepython", "jobbit", "hiring", "forhire"]
+      "subreddits": ["PythonJobs", "golangjobs", "remotepython", "jobbit", "hiring", "forhire"],
+      "tgstat_queries": ["python backend developer remote", "golang backend vacancy", "senior python hiring"]
     }}
   }},
   "free_text": "remote US only. Backend Python. No EM or director roles. Must list salary."
@@ -1113,7 +1137,8 @@ Output:
     }},
     "social": {{
       "x_queries": [],
-      "subreddits": []
+      "subreddits": [],
+      "tgstat_queries": []
     }}
   }},
   "free_text": "Mid-level researcher in NGO, academic, or policy contexts. Migration, peace, conflict, sustainability themes. Open to programme officer, field officer, M&E, postdoc, lecturer, consultant titles. EU/EMEA, remote OK. Prefer English-language roles."
@@ -1195,7 +1220,8 @@ Output:
     }},
     "social": {{
       "x_queries": [],
-      "subreddits": []
+      "subreddits": [],
+      "tgstat_queries": []
     }}
   }},
   "free_text": "Investigadora / técnica de proyectos en ONG, universidad o sector público. Migración, cooperación, derechos humanos. España, remoto en la UE también. Abierta a roles en español o inglés."

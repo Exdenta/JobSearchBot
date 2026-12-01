@@ -11,7 +11,8 @@ from urllib.parse import urljoin, urlparse
 from dedupe import Job
 
 log = logging.getLogger(__name__)
-_SOCIAL_HOSTS = ("reddit.com", "redd.it", "x.com", "twitter.com", "t.co")
+_SOCIAL_HOSTS = ("reddit.com", "redd.it", "x.com", "twitter.com", "t.co",
+                 "t.me", "telegram.me")
 SNIPPET_MAX_CHARS = 4000
 
 

@@ -1,4 +1,4 @@
-"""Profile-driven Reddit/X targeting (search_seeds.social, profile_builder rule 24c)."""
+"""Profile-driven Reddit/X/TGStat targeting (search_seeds.social, profile_builder rule 24c)."""
 import json
 from pathlib import Path
 import sys
@@ -9,11 +9,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import profile_builder as pb
 import social_seeds as ss
 
-DEFAULTS = {"x_search_queries": ["generic"], "reddit_subreddits": ["forhire"]}
+DEFAULTS = {"x_search_queries": ["generic"], "reddit_subreddits": ["forhire"],
+            "tgstat_queries": ["python developer remote"]}
 
 
-def prof(queries=(), subs=()):
-    return {"search_seeds": {"social": {"x_queries": list(queries), "subreddits": list(subs)}}}
+def prof(queries=(), subs=(), tgstat=()):
+    return {"search_seeds": {"social": {"x_queries": list(queries), "subreddits": list(subs),
+                                        "tgstat_queries": list(tgstat)}}}
 
 
 class FakeDB:
@@ -39,15 +41,17 @@ def test_no_db_uses_defaults():
 
 
 def test_single_user_seeds_replace_defaults():
-    db = FakeDB({1: prof(['"we\'re hiring" rails'], ["rustjobs", "r/golangjobs"])})
+    db = FakeDB({1: prof(['"we\'re hiring" rails'], ["rustjobs", "r/golangjobs"], ["rails developer remote"])})
     out = ss.resolve(db, chat_ids=[1], defaults=DEFAULTS)
     assert out == {"x_search_queries": ['"we\'re hiring" rails'],
-                   "reddit_subreddits": ["rustjobs", "golangjobs"]}
+                   "reddit_subreddits": ["rustjobs", "golangjobs"],
+                   "tgstat_queries": ["rails developer remote"]}
 
 
 def test_each_list_falls_back_independently():
     out = ss.resolve(FakeDB({1: prof(["q1"], [])}), defaults=DEFAULTS)
-    assert out == {"x_search_queries": ["q1"], "reddit_subreddits": ["forhire"]}
+    assert out == {"x_search_queries": ["q1"], "reddit_subreddits": ["forhire"],
+                   "tgstat_queries": ["python developer remote"]}
 
 
 def test_chat_ids_scope_to_requested_user():
@@ -56,17 +60,20 @@ def test_chat_ids_scope_to_requested_user():
 
 
 def test_union_round_robin_dedupes_and_caps():
-    a = prof([f"a{i}" for i in range(10)], ["Hiring", "rustjobs"])
-    b = prof([f"b{i}" for i in range(10)], ["hiring", "golangjobs"])
-    queries, subs = ss.merge_social_seeds([a, b])
+    a = prof([f"a{i}" for i in range(10)], ["Hiring", "rustjobs"], ["Rust Dev", "go dev"])
+    b = prof([f"b{i}" for i in range(10)], ["hiring", "golangjobs"], ["rust  dev"] + [f"t{i}" for i in range(20)])
+    queries, subs, tgstat = ss.merge_social_seeds([a, b])
     assert len(queries) == ss.MAX_X_QUERIES
     assert queries[:4] == ["a0", "b0", "a1", "b1"]  # fair interleave
     assert subs == ["Hiring", "rustjobs", "golangjobs"]  # case-insensitive dedupe
+    assert tgstat[:3] == ["Rust Dev", "go dev", "t0"]  # whitespace/case dedupe
+    assert len(tgstat) == ss.MAX_TGSTAT_QUERIES
 
 
 def test_invalid_entries_dropped_for_transport():
-    q, s = ss.profile_social_seeds(prof(["ok", "", 5, "x" * 600], ["good_one", "bad/name", "a b"]))
-    assert q == ["ok"] and s == ["good_one"]
+    q, s, t = ss.profile_social_seeds(prof(["ok", "", 5, "x" * 600], ["good_one", "bad/name", "a b"],
+                                           ["python dev", "", None, "y" * 300]))
+    assert q == ["ok"] and s == ["good_one"] and t == ["python dev"]
 
 
 def test_db_failure_degrades_to_defaults():
@@ -94,12 +101,16 @@ def test_validator_accepts_and_rejects_social_block():
     assert pb._validate_social_seeds({"x_queries": ["q"], "subreddits": ["rustjobs"]}) == []
     assert pb._validate_social_seeds({"x_queries": ["q"], "subreddits": ["bad/name"]})
     assert pb._validate_social_seeds({"x_queries": ["x" * 301]})
+    assert pb._validate_social_seeds({"tgstat_queries": ["python dev"]}) == []
+    assert pb._validate_social_seeds({"tgstat_queries": ["y" * 101]})
     assert pb._validate_social_seeds("nope")
 
 
 def test_clip_trims_social_lists():
-    p = {"search_seeds": {"social": {"x_queries": ["q"] * 9, "subreddits": ["s"] * 15}}}
+    p = {"search_seeds": {"social": {"x_queries": ["q"] * 9, "subreddits": ["s"] * 15,
+                                     "tgstat_queries": ["t"] * 9}}}
     social = pb._clip_profile(p)["search_seeds"]["social"]
+    assert len(social["tgstat_queries"]) == pb._MAX_TGSTAT_QUERIES
     assert len(social["x_queries"]) == pb._MAX_X_QUERIES
     assert len(social["subreddits"]) == pb._MAX_SUBREDDITS
 
